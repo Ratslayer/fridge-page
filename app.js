@@ -244,24 +244,30 @@ async function start() {
         await store({...state,own:[...state.own,event]});
     }
     async function sync() {
-        const r=await call("family.sync",{events:state.own});
+        let result;
+        try {
+            result=await call("family.sharedSync",{deployment:"FRIDGE_DEPLOYMENT_ID",events:all()});
+        } catch (error) {
+            const message=/unsupported|unknown/i.test(error.message)
+                ? "Update AI Pages to sync this shared fridge."
+                : "Couldn’t sync. Your saved entries are on this phone. Fridge will retry automatically.";
+            $("connection").textContent=message;
+            throw Error(message);
+        }
         const known=new Set(all().map(e=>e.id)), fresh=[];
-        for (const journal of r.journals) for (const e of journal) {
+        for (const e of result.events) {
             if (!e || typeof e.id!=="string" || known.has(e.id) || !Number.isSafeInteger(e.time) || !Array.isArray(e.changes)) continue;
             fresh.push({id:e.id,time:e.time,changes:e.changes.map(operation),reverts:typeof e.reverts==="string"?e.reverts:undefined}); known.add(e.id);
         }
         if (fresh.length) await store({...state,others:[...state.others,...fresh]});
-        $("connection").textContent=(r.connected?"This phone’s journal is connected.":"This phone is local only.")+
-            " Linked journals: "+r.peers+"."+(r.unavailable?" Unavailable: "+r.unavailable+". Showing cached entries.":"");
+        $("connection").textContent="Shared household is up to date.";
+        if ($("status").textContent==="Saved on this phone.") $("status").textContent="Saved to the shared fridge.";
     }
     for (const [key,title] of Object.entries(sections)) {
         if (key==="calendar") continue;
         const b=button(title,()=>{tab=key;render();}); b.dataset.tab=key;document.querySelector("nav").append(b);
     }
     $("share").onclick=()=>{$("settings").hidden=!$("settings").hidden;};
-    for(const [id,method] of [["create","family.createJournal"],["join","family.joinJournal"]])
-        $(id).onclick=()=>run(async()=>{if(await call(method)) await sync();});
-    $("sync").onclick=()=>run(sync);
     $("draft").value=localStorage.getItem("draft")||"";
     $("draft").oninput=()=>localStorage.setItem("draft",$("draft").value);
     $("voice").onclick=()=>run(async()=>{
@@ -303,6 +309,7 @@ async function start() {
     try {
         const saved=await call("storage.read"); if(saved) state=JSON.parse(saved);
         render();await run(sync);
+        document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!busy)run(sync);});
         setInterval(()=>{if(!document.hidden&&!busy)run(sync);},30000);
     }catch(e){$("status").textContent=e.message;}
 }

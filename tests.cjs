@@ -27,3 +27,32 @@ test("calendar groups dated records and keeps ambiguous or invalid dates undated
  for(const detail of ["02/03","2026-02-29","12.13.2026","TBD"])
    assert.equal(calendarDate({name:"School",detail}),"");
 });
+
+test("a new phone sees a migrated calendar entry, and retries preserve both phones' updates", () => {
+    const fs = require("node:fs"), vm = require("node:vm");
+    let stored;
+    const file = {
+        getBlob: () => ({getDataAsString: () => stored}),
+        setContent: value => { stored = value; }
+    };
+    const folder = {
+        getFilesByName: () => ({hasNext: () => stored !== undefined, next: () => file}),
+        createFile: (_, value) => { stored = value; }
+    };
+    const runtime = vm.createContext({
+        DriveApp: {getFolderById: () => folder},
+        Utilities: {newBlob: value => ({getBytes: () => Buffer.from(value)})},
+        LockService: {getScriptLock: () => ({waitLock() {}, hasLock: () => true, releaseLock() {}})},
+        ContentService: {MimeType: {JSON: "json"}, createTextOutput: body => ({setMimeType: () => JSON.parse(body)})}
+    });
+    vm.runInContext(fs.readFileSync(__dirname + "/sync/Code.gs", "utf8"), runtime);
+    const sync = events => runtime.doPost({postData: {contents: JSON.stringify({events})}});
+    const entry = (id, section) => ({id: require("node:crypto").randomUUID(), time:id, changes:[{section, name:"Test", detail:"", action:"set"}]});
+    const calendar = entry(1,"calendar"), fridge = entry(2,"fridge");
+    assert.deepEqual(sync([calendar]).events, [calendar]);
+    assert.deepEqual(sync([]).events, [calendar]);
+    assert.deepEqual(sync([fridge]).events, [calendar, fridge]);
+    assert.deepEqual(sync([calendar]).events, [calendar, fridge]);
+    assert.ok(sync([{id:"invalid"}]).error);
+    assert.deepEqual(sync([]).events, [calendar, fridge]);
+});
