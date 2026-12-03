@@ -1,1 +1,17 @@
 :root{font-family:Roboto,system-ui,sans-serif;color:#233729;background:#f7f6ef}*{box-sizing:border-box}body{margin:0}main{max-width:44rem;margin:auto;padding:1.2rem}header,.actions,nav,.row{display:flex;align-items:center;gap:.5rem}header,.row{justify-content:space-between}header{margin:1rem 0 1.45rem}small,label{font-weight:650}small{color:#486a4f}h1{font:3rem Georgia,serif;margin:.1em 0}h2{font:1.5rem Georgia,serif;margin:0 0 .7rem}button,textarea,input{font:inherit}button{background:#fff;color:inherit;border:1px solid #b9c7b8;border-radius:.75rem;padding:.65rem .8rem;min-height:44px}button:disabled{opacity:.5}section{background:#fff;border:1px solid #dae0d6;border-radius:1rem;padding:1rem;margin-bottom:1rem}.compose{background:#edf2e5}textarea{display:block;width:100%;resize:vertical;padding:.75rem;margin:.6rem 0;border:1px solid #b9c7b8;border-radius:.6rem}.actions,nav{flex-wrap:wrap}.primary,nav [aria-current=true]{background:#295539;color:white}.primary{margin-left:auto}nav{margin:1.25rem 0 .8rem}nav button{border-radius:2rem}.row{padding:.65rem 0;border-bottom:1px solid #e1e5dc;overflow-wrap:anywhere}.row span{min-width:0}.row button{flex-shrink:0}.review-line{display:block;padding:.6rem 0}#status,#connection{color:#485c4d}p:empty{display:none}[hidden]{display:none!important}
+.calendarModes{display:flex;gap:.25rem;background:#e6ecdf;border-radius:1rem;padding:.25rem;margin-bottom:1rem}
+.calendarModes button{flex:1;background:transparent;border:0}
+.calendarModes [aria-pressed=true]{background:#295539;color:#fff}
+.calendarToolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
+.calendarToolbar button{min-width:44px}
+.calendarSheet{min-height:16rem;touch-action:pan-y pinch-zoom}
+.empty{color:#58665a}
+.weekDay{padding:.5rem 0;border-top:1px solid #dae0d6}
+.weekDay>button{border:0;color:#295539;font-weight:650;padding-left:0}
+.weekDay .empty{margin:.15rem 0 .5rem}
+.monthGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.monthGrid>small{padding:.35rem 0;font-size:clamp(.6rem,2.5vw,.85rem)}
+.monthDay{position:relative;padding:.25rem 0 1rem;border-color:#e1e5dc;border-radius:.45rem;min-height:52px}
+.monthDay.adjacent{color:#626d62;background:#f1f3ee}
+.monthDay[aria-current=date]{border:2px solid #295539;font-weight:700}
+.monthDay small{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);padding:0 .35em;border-radius:1em;background:#e3efda;color:#295539;font-size:.65rem}
