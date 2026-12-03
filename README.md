@@ -1,1 +1,4 @@
-# fridge-page
+# Family Fridge
+AI Pages household dashboard. Use AI Pages 0.3.5 or newer for shared journals and dictation. Open Household on each device, create a separate journal in the shared Drive folder, then link the other device’s file. Open the page or tap Sync now to refresh. The app also checks every 30 seconds while open. Google Drive must be available in the Android document picker under an account with access to the folder.
+
+Capture text, Android dictation or a photo, review proposed changes, and save. Ask answers questions from the current records. Raw photos and speech are not stored in the shared journals. Each phone processes its own sessions while the page is open, and writes only its own journal. If upload fails after a local save, reopen the page or tap Sync now. Use each device’s own newly created journal after a reinstall.
