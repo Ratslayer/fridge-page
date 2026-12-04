@@ -52,6 +52,7 @@ async function start() {
     let seq = 0, tab = "fridge", photo = false, busy = false;
     let state = {own:[], others:[]};
     let mode = "day", selected = new Date();
+    let refreshPending = false;
     const awaiting = new Map();
     const native = window.AiPages;
     if (native) native.onmessage = ({data}) => {
@@ -84,7 +85,14 @@ async function start() {
         busy = true;
         document.querySelectorAll("button").forEach(b=>b.disabled=true);
         try { await action(); } catch(e) { ($("calendarPage").hidden ? $("status") : $("calendarStatus")).textContent=e.message; }
-        finally { busy=false; document.querySelectorAll("button").forEach(b=>b.disabled=false); }
+        finally {
+            busy=false;
+            document.querySelectorAll("button").forEach(b=>b.disabled=false);
+            if (refreshPending && $("access").hidden) {
+                refreshPending=false;
+                queueMicrotask(()=>run(sync));
+            }
+        }
     }
     const all = () => [...state.own,...state.others];
     function render() {
@@ -246,11 +254,12 @@ async function start() {
     async function sync() {
         let result;
         try {
-            result=await call("family.sharedSync",{deployment:"FRIDGE_DEPLOYMENT_ID",events:all()});
+            result=await call("family.sharedSync",{events:all()});
         } catch (error) {
             const message=/unsupported|unknown/i.test(error.message)
                 ? "Update AI Pages to sync this shared fridge."
-                : "Couldn’t sync. Your saved entries are on this phone. Fridge will retry automatically.";
+                : error.message;
+            if (message.includes("not a household member")) lock(message);
             $("connection").textContent=message;
             throw Error(message);
         }
@@ -306,10 +315,45 @@ async function start() {
         photo=false;$("photo").textContent="Add photo";$("status").textContent="Saved on this phone.";
         await sync();
     });
-    try {
-        const saved=await call("storage.read"); if(saved) state=JSON.parse(saved);
-        render();await run(sync);
-        document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!busy)run(sync);});
-        setInterval(()=>{if(!document.hidden&&!busy)run(sync);},30000);
-    }catch(e){$("status").textContent=e.message;}
+    function lock(message) {
+        $("access").hidden=false;
+        $("dashboard").hidden=true;
+        $("calendarPage").hidden=true;
+        $("accessStatus").textContent=message;
+        $("google").hidden=false;
+        $("retry").hidden=true;
+        refreshPending=false;
+    }
+    async function openHousehold(signIn) {
+        try {
+            if (signIn) await call("family.signIn");
+            if (!await call("family.session")) {
+                lock("Choose your household Google account.");
+                return;
+            }
+            const saved=await call("storage.read");
+            if (saved) state=JSON.parse(saved);
+            await sync();
+            render();
+            $("access").hidden=true;
+            $("dashboard").hidden=false;
+        } catch (error) {
+            const older=/unsupported/i.test(error.message);
+            lock(older ? "Update AI Pages to use Google sign-in for Fridge." : error.message);
+            $("google").hidden=older;
+            $("retry").hidden=older;
+        }
+    }
+    $("google").onclick=()=>run(()=>openHousehold(true));
+    $("retry").onclick=()=>run(()=>openHousehold(false));
+    function refresh() {
+        if (!$("access").hidden || document.hidden) return;
+        if (busy) refreshPending=true;
+        else run(sync);
+    }
+    window.addEventListener("fridge-denied",()=>lock("This Google account is not a household member."));
+    window.addEventListener("fridge-updated",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    await run(()=>openHousehold(false));
+    setInterval(refresh,60000);
 }
