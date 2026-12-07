@@ -23,10 +23,20 @@ export async function identity(header) {
   }
 }
 
+export function readServiceAccount(secret) {
+  let account;
+  try { account = JSON.parse(secret); }
+  catch { return null; }
+  if (account?.project_id !== project || typeof account.client_email !== "string" ||
+      !account.client_email || typeof account.private_key !== "string" ||
+      !account.private_key.startsWith("-----BEGIN PRIVATE KEY-----")) return null;
+  return account;
+}
+
 async function token(secret) {
   if (cached?.secret === secret && cached.until > Date.now()) return cached.token;
-  const account = JSON.parse(secret);
-  if (account.project_id !== project) throw Error("Incorrect Firestore project");
+  const account = readServiceAccount(secret);
+  if (!account) throw Error("Invalid Fridge Firestore service account");
   const key = await importPKCS8(account.private_key, "RS256");
   const assertion = await new SignJWT({scope:"https://www.googleapis.com/auth/datastore"})
     .setProtectedHeader({alg:"RS256",typ:"JWT",kid:account.private_key_id})

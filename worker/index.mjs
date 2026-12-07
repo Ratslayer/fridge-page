@@ -1,7 +1,7 @@
-import { Store, create, identity, name, str } from "./firestore.mjs";
+import { Store, create, identity, name, readServiceAccount, str } from "./firestore.mjs";
 import journal from "../app.js";
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
-const configured = env => Boolean(env.UPDATES && env.FRIDGE_OPENAI_API_KEY && env.FRIDGE_FIRESTORE_ACCOUNT);
+const configured = env => Boolean(env.UPDATES && env.FRIDGE_OPENAI_API_KEY && readServiceAccount(env.FRIDGE_FIRESTORE_ACCOUNT));
 
 export async function enqueue(store, queue, job, author) {
   if (await store.get("events",job.id)) return "completed";

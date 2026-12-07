@@ -6,8 +6,17 @@ import { Store, name, create, str } from "./firestore.mjs";
 
 test("starter, health and anonymous requests never submit work", async()=>{
   const send = () => assert.fail("unexpected enqueue");
-  const env = {UPDATES:{send},FRIDGE_OPENAI_API_KEY:"test",FRIDGE_FIRESTORE_ACCOUNT:"test"};
+  const {privateKey} = await generateKeyPair("RS256",{extractable:true});
+  const account = {project_id:"ai-pages-family-fridge",client_email:"test@invalid",private_key:await exportPKCS8(privateKey)};
+  const env = {UPDATES:{send},FRIDGE_OPENAI_API_KEY:"test",FRIDGE_FIRESTORE_ACCOUNT:JSON.stringify(account)};
   assert.equal((await worker.fetch(new Request("https://worker/health"),{})).status,503);
+  for (const invalid of ["invalid-json", JSON.stringify({...account,project_id:"another-project"}), JSON.stringify({project_id:account.project_id})]) {
+    const config = {...env,FRIDGE_FIRESTORE_ACCOUNT:invalid};
+    const health = await worker.fetch(new Request("https://worker/health"),config);
+    assert.equal(health.status,503);
+    assert.equal((await health.json()).ready,false);
+    assert.equal((await worker.fetch(new Request("https://worker/updates",{method:"POST"}),config)).status,503);
+  }
   assert.deepEqual(await (await worker.fetch(new Request("https://worker/health"),env)).json(),{service:"fridge-worker",ready:true});
   assert.equal((await worker.fetch(new Request("https://worker/updates",{method:"POST"}),env)).status,401);
 });
