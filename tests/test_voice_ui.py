@@ -116,6 +116,37 @@ with sync_playwright() as pw:
     page.wait_for_function("waiting.length===1")
     response(page, "set")
     page.wait_for_function("!voiceState.clips.length")
+    # New Android builds move plain text and new voice recordings into native background work.
+    cloud_page = browser.new_page()
+    cloud_page.add_init_script(bridge + """
+    const original = window.AiPages.postMessage;
+    window.uploads = [];
+    AiPages.postMessage = raw => {
+        const q=JSON.parse(raw);
+        const answer=value=>setTimeout(()=>AiPages.onmessage({data:JSON.stringify({id:q.id,value})}),1);
+        if(q.method==='family.queueReady') return answer(true);
+        if(q.method==='family.queueState') return answer({pending:uploads.length,message:''});
+        if(q.method==='family.queueText'){ uploads.push(q.text);return answer({pending:uploads.length,message:''}); }
+        if(q.method==='family.voiceStart' && q.cloud){window.cloudRecord=true;return original(raw);}
+        if(q.method==='family.voiceStop' && window.cloudRecord){
+            voiceState.recording=false;uploads.push('background clip');dispatchEvent(new Event('fridge-voice'));
+            return answer(structuredClone(voiceState));
+        }
+        return original(raw);
+    };
+    """)
+    cloud_page.route("https://fridge.test/**", serve)
+    cloud_page.goto("https://fridge.test/")
+    cloud_page.locator("#draft").fill("молоко")
+    cloud_page.locator("#done").click()
+    cloud_page.wait_for_function("uploads.includes('молоко')")
+    expect(cloud_page.locator("#draft")).to_have_value("")
+    cloud_page.locator("#voice").click()
+    cloud_page.locator("#voice").click()
+    cloud_page.wait_for_function("uploads.includes('background clip')")
+    cloud_page.locator("#openCalendar").click()
+    expect(cloud_page.locator("#voice")).to_be_enabled()
+    assert cloud_page.evaluate("waiting.length===0")
     assert not errors, errors
     print(
         "PASS: fixed mic, two queued recordings, calendar, draft preserved, delayed sync, ordered commits, retry, reopen and deduplication"
