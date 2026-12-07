@@ -1,6 +1,6 @@
 import { SignJWT, importPKCS8, createRemoteJWKSet, jwtVerify } from "jose";
 
-const project = "ai-pages-family-fridge";
+const project = "fridge-517018";
 const db = `projects/${project}/databases/(default)/documents`;
 const root = db + "/households/family";
 const api = "https://firestore.googleapis.com/v1/";
