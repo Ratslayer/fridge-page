@@ -2,6 +2,23 @@ import { Store, create, identity, name, readServiceAccount, str } from "./firest
 import journal from "../app.js";
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const configured = env => Boolean(env.UPDATES && env.FRIDGE_OPENAI_API_KEY && readServiceAccount(env.FRIDGE_FIRESTORE_ACCOUNT));
+let lastHealth;
+
+async function checkHealth(env) {
+  const secret = env.FRIDGE_FIRESTORE_ACCOUNT;
+  if (!configured(env)) return {service:"fridge-worker",ready:false,reason:"configuration"};
+  if (lastHealth?.secret === secret && lastHealth.until > Date.now()) return lastHealth.result;
+  let result;
+  try {
+    await new Store(secret).checkAccess();
+    result = {service:"fridge-worker",ready:true};
+  } catch (error) {
+    const reasons = {PERMISSION_DENIED:"firestore_permission_denied",NOT_FOUND:"firestore_not_found",GOOGLE_AUTH_FAILED:"google_auth_failed"};
+    result = {service:"fridge-worker",ready:false,reason:reasons[error.code] || "firestore_unavailable"};
+  }
+  lastHealth = {secret,result,until:Date.now() + (result.ready ? 60000 : 15000)};
+  return result;
+}
 
 export async function enqueue(store, queue, job, author) {
   if (await store.get("events",job.id)) return "completed";
@@ -92,11 +109,12 @@ export async function processNext(store, model) {
 export default {
   async fetch(req,env) {
     const path = new URL(req.url).pathname;
-    const ready = configured(env);
-    if (req.method==="GET" && (path==="/" || path==="/health"))
-      return Response.json({service:"fridge-worker",ready},{status:ready ? 200 : 503});
+    if (req.method==="GET" && (path==="/" || path==="/health")) {
+      const health = await checkHealth(env);
+      return Response.json(health,{status:health.ready ? 200 : 503,headers:{"Cache-Control":"no-store"}});
+    }
     if (path!=="/updates" || req.method!=="POST") return new Response(null,{status:404});
-    if (!ready) return new Response(null,{status:503});
+    if (!configured(env)) return new Response(null,{status:503});
     const store = new Store(env.FRIDGE_FIRESTORE_ACCOUNT);
     try {
       const user = await identity(req.headers.get("Authorization") || "");

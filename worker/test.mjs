@@ -4,20 +4,37 @@ import { generateKeyPair, exportPKCS8, exportJWK, SignJWT } from "jose";
 import worker, { enqueue, processNext, interpret } from "./index.mjs";
 import { Store, name, create, str } from "./firestore.mjs";
 
-test("starter, health and anonymous requests never submit work", async()=>{
+test("health checks access to the household database using the worker identity", async(t)=>{
   const send = () => assert.fail("unexpected enqueue");
   const {privateKey} = await generateKeyPair("RS256",{extractable:true});
-  const account = {project_id:"ai-pages-family-fridge",client_email:"test@invalid",private_key:await exportPKCS8(privateKey)};
+  const account = {project_id:"fridge-517018",client_email:"test@invalid",private_key:await exportPKCS8(privateKey)};
   const env = {UPDATES:{send},FRIDGE_OPENAI_API_KEY:"test",FRIDGE_FIRESTORE_ACCOUNT:JSON.stringify(account)};
   assert.equal((await worker.fetch(new Request("https://worker/health"),{})).status,503);
-  for (const invalid of ["invalid-json", JSON.stringify({...account,project_id:"another-project"}), JSON.stringify({project_id:account.project_id})]) {
+  for (const invalid of ["invalid-json", JSON.stringify({...account,project_id:""}), JSON.stringify({project_id:account.project_id})]) {
     const config = {...env,FRIDGE_FIRESTORE_ACCOUNT:invalid};
     const health = await worker.fetch(new Request("https://worker/health"),config);
     assert.equal(health.status,503);
     assert.equal((await health.json()).ready,false);
     assert.equal((await worker.fetch(new Request("https://worker/updates",{method:"POST"}),config)).status,503);
   }
-  assert.deepEqual(await (await worker.fetch(new Request("https://worker/health"),env)).json(),{service:"fridge-worker",ready:true});
+  let denied = true;
+  let reads = 0;
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    if (url === "https://oauth2.googleapis.com/token") return Response.json({access_token:"test-access",expires_in:3600});
+    assert.equal(new URL(url).pathname,"/v1/projects/ai-pages-family-fridge/databases/(default)/documents/households/family/voicePending");
+    assert.equal(options.method,"GET");
+    reads++;
+    return denied ? Response.json({error:{status:"PERMISSION_DENIED"}},{status:403}) : Response.json({});
+  });
+  const healthRequest = new Request("https://worker/health");
+  assert.equal((await worker.fetch(healthRequest,env)).status,503);
+  assert.equal((await (await worker.fetch(healthRequest,env)).json()).reason,"firestore_permission_denied");
+  assert.equal(reads,1);
+  denied = false;
+  const now = Date.now();
+  t.mock.method(Date,"now",()=>now+16000);
+  assert.deepEqual(await (await worker.fetch(healthRequest,env)).json(),{service:"fridge-worker",ready:true});
+  assert.equal(reads,2);
   assert.equal((await worker.fetch(new Request("https://worker/updates",{method:"POST"}),env)).status,401);
 });
 
@@ -57,9 +74,10 @@ test("household admission, crash recovery, ordering, atomic commits and retries"
   });
   const queued=[];
   const env={FRIDGE_OPENAI_API_KEY:"mock",FRIDGE_FIRESTORE_ACCOUNT:JSON.stringify({
-    project_id:project,client_email:"test@invalid",private_key:await exportPKCS8(privateKey)
+    project_id:"fridge-517018",client_email:"test@invalid",private_key:await exportPKCS8(privateKey)
   }),UPDATES:{send:async msg=>queued.push(msg)}};
   const store=new Store(env.FRIDGE_FIRESTORE_ACCOUNT);
+  assert.equal((await worker.fetch(new Request("https://worker/health"),env)).status,200);
   const email="family@example.test";
   const token=await new SignJWT({email,email_verified:true,firebase:{sign_in_provider:"google.com"}}).setProtectedHeader({alg:"RS256",kid:"fixture"})
     .setSubject("test-user").setIssuedAt().setExpirationTime("1h").setAudience(project).setIssuer("https://securetoken.google.com/"+project).sign(privateKey);

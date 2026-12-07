@@ -27,7 +27,7 @@ export function readServiceAccount(secret) {
   let account;
   try { account = JSON.parse(secret); }
   catch { return null; }
-  if (account?.project_id !== project || typeof account.client_email !== "string" ||
+  if (typeof account?.project_id !== "string" || !account.project_id || typeof account.client_email !== "string" ||
       !account.client_email || typeof account.private_key !== "string" ||
       !account.private_key.startsWith("-----BEGIN PRIVATE KEY-----")) return null;
   return account;
@@ -44,7 +44,11 @@ async function token(secret) {
   const response = await fetch(oauth, {method:"POST",body:new URLSearchParams({
     grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion
   })});
-  if (!response.ok) throw Error("Google worker sign-in failed: " + response.status);
+  if (!response.ok) {
+    const error = Error("Google worker sign-in failed: " + response.status);
+    if (response.status === 400 || response.status === 401) error.code = "GOOGLE_AUTH_FAILED";
+    throw error;
+  }
   const result = await response.json();
   cached = {secret,token:result.access_token,until:Date.now() + (result.expires_in - 120) * 1000};
   return cached.token;
@@ -72,6 +76,7 @@ export class Store {
     return res.json();
   }
   get(collection, id) { return this.request(name(collection,encodeURIComponent(id)),undefined,true); }
+  checkAccess() { return this.request(root + "/voicePending?pageSize=1&mask.fieldPaths=received"); }
   commit(writes, transaction) { return this.request(db + ":commit",{writes,transaction}); }
   async oldest() {
     const rows = await this.request(root + ":runQuery",{structuredQuery:{from:[{collectionId:"voicePending"}],
