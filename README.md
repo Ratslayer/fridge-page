@@ -3,3 +3,20 @@
 Open Family Fridge in AI Pages and choose the household Google account on the first visit. The shared calendar and inventory update while the page is open. Existing records upload on the first successful household sync. Use the change log to revert a saved update. Photos, dictation and unsaved drafts stay outside the shared change log.
 
 On AI Pages 0.3.9 or later, tap the floating microphone to record and tap Stop and send to queue the update. Continue browsing or record another update while earlier clips process. Pending recordings resume on reopening. Household settings include automatic, Russian and English transcription.
+
+## Background processing
+
+AI Pages 0.3.10 activates cloud submission when the Fridge worker reports ready. The phone transcribes voice locally and submits plain-text updates with the signed-in household user's Firebase token. Android retains each submission until the server confirms its ID. Photos and questions use the existing on-device submission flow. Completed changes appear in the shared change log.
+
+### Connect the existing worker
+
+1. In the Google Cloud IAM console for `ai-pages-family-fridge`, create a dedicated service account for Fridge and grant it **Cloud Datastore User** (`roles/datastore.user`). On that service account, open **Keys → Add key → Create new key → JSON**. The worker uses this credential to check household membership and read and write Firestore documents.
+2. In Cloudflare, open **Workers & Pages → fridge-worker → Settings → Variables and Secrets**. Add the entire downloaded JSON as a **Secret** named `FRIDGE_FIRESTORE_ACCOUNT`. Add the project OpenAI key as a **Secret** named `FRIDGE_OPENAI_API_KEY` if it is not already set. Keep both values out of the repository and chat.
+3. In **Settings → Builds → Connect**, choose `Ratslayer/fridge-page`, production branch `main`, root directory `worker`, and deploy command `npm run deploy`. Leave the build command empty. Run the production build. The deploy script creates `fridge-updates` if needed and installs the producer, consumer and recovery schedule.
+4. Open [the worker health endpoint](https://fridge-worker.arseni-natapov.workers.dev/health). The fields `service: "fridge-worker"` and `ready: true` confirm the worker and its bindings are configured. To verify credentials end to end, submit an update from a signed-in household phone, close the page after recording, and check the other phone's change log.
+
+The pending document is written before the queue wake-up. Each delivery takes the oldest pending update. A 15-minute recovery check wakes a stranded backlog after a delivery failure. Applying a change and removing it from the backlog share a Firestore transaction. A repeated submission ID can create only one journal event. The existing household Firestore rules continue to govern mobile users.
+
+### Local verification
+
+In `worker`, run `npm ci` and `npm test`. To include the authenticated submission and Firestore transaction tests, set `FIRESTORE_EMULATOR_HOST` to a loopback Firestore emulator and run `npm test` again. The test clears the emulator's `ai-pages-family-fridge` database, signs a fixture token, and substitutes a model response. Run `npx wrangler deploy --dry-run` to verify the Worker bundle and queue binding.

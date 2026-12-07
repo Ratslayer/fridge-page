@@ -54,6 +54,7 @@ async function start() {
     let mode = "day", selected = new Date();
     let writes = Promise.resolve(), syncing = null, refreshPending = false;
     let voice = null, toggling = false, draining = false, failedClip = "", voiceMessage = "";
+    let cloud = false, uploads = null, uploadTimer = null;
     const awaiting = new Map();
     const native = window.AiPages;
     if (native) native.onmessage = ({data}) => {
@@ -103,9 +104,9 @@ async function start() {
             const summary=event.changes.map(c=>sections[c.section]+" · "+(c.action==="remove"?"Removed ":"")+c.name+(c.detail?" · "+c.detail:"")).join("; ");
             row.className="row";
             const origin=state.own.some(e=>e.id===event.id)?"This phone":"Household";
-            label.textContent=new Date(event.time).toLocaleString()+" · "+origin+" · "+(event.reverts?"Reverted update from "+new Date(history.find(e=>e.id===event.reverts)?.time || event.time).toLocaleString():summary);
+            label.textContent=new Date(event.time).toLocaleString()+" · "+origin+" · "+(event.reverts?"Reverted update from "+new Date(history.find(e=>e.id===event.reverts)?.time || event.time).toLocaleString():event.notice || summary);
             row.append(label);
-            if(!event.reverts && !undone.has(event.id)) row.append(button("Revert",e=>run(async()=>{
+            if(!event.reverts && event.changes.length && !undone.has(event.id)) row.append(button("Revert",e=>run(async()=>{
                 await commit([],event.id); await sync();
             },e.currentTarget)));
             else if(undone.has(event.id)) label.append(" · Reverted");
@@ -282,7 +283,7 @@ async function start() {
             const known=new Set(all().map(e=>e.id)), fresh=[];
             for (const e of result.events) {
                 if (!e || typeof e.id!=="string" || known.has(e.id) || !Number.isSafeInteger(e.time) || !Array.isArray(e.changes)) continue;
-                fresh.push({id:e.id,time:e.time,changes:e.changes.map(operation),reverts:typeof e.reverts==="string"?e.reverts:undefined}); known.add(e.id);
+                fresh.push({id:e.id,time:e.time,changes:e.changes.map(operation),notice:typeof e.notice==="string"?e.notice:undefined,reverts:typeof e.reverts==="string"?e.reverts:undefined}); known.add(e.id);
             }
             if (fresh.length) await store({...state,others:[...state.others,...fresh]});
         });
@@ -333,15 +334,37 @@ async function start() {
         const draft=$("draft").value, image=photo;
         if (image) $("photo").disabled=true;
         try {
-            if (!await applyUpdate(draft.trim(),image)) throw Error("No changes found. Your draft is saved.");
+            const queued = cloud && !image;
+            if (queued) {
+                uploads = await call("family.queueText",{text:draft.trim()});
+                void updateUploads();
+            } else if (!await applyUpdate(draft.trim(),image)) throw Error("No changes found. Your draft is saved.");
             if ($("draft").value===draft) { $("draft").value=""; $("draft").oninput(); }
             if (image) { photo=false; $("photo").textContent="Add photo"; }
-            $("status").textContent="Saved on this phone.";
+            $("status").textContent=queued ? "Saved for background upload." : "Saved on this phone.";
             refresh();
         } finally { if (image) $("photo").disabled=false; }
     }, $("done"));
     $("voiceLanguage").value = localStorage.getItem("voiceLanguage") || "auto";
     $("voiceLanguage").onchange = () => localStorage.setItem("voiceLanguage", $("voiceLanguage").value);
+    async function updateUploads() {
+        clearTimeout(uploadTimer);
+        if (!cloud || !$("access").hidden) return;
+        try {
+            uploads = await call("family.queueState");
+            showVoice();
+        } finally {
+            if (uploads?.pending && !document.hidden) uploadTimer = setTimeout(()=>run(updateUploads),2000);
+        }
+    }
+    $("recoverUpload").onclick = ()=>run(async()=>{
+        const clip = uploads.blocked;
+        const text = await call("family.queueRecover",{clip});
+        $("draft").value = [$("draft").value,text].filter(Boolean).join("\n");
+        $("draft").oninput();
+        await call("family.queueRecovered",{clip});
+        await updateUploads();
+    },$("recoverUpload"));
     function showVoice() {
         const recording = !!voice?.recording, pending = voice?.clips.length || 0;
         $("voice").setAttribute("aria-pressed", String(recording));
@@ -349,6 +372,12 @@ async function start() {
         $("voiceLabel").textContent = recording ? "Stop and send" : "Record update";
         $("voiceStatus").textContent = failedClip ? voiceMessage : voice?.error ||
             (pending ? pending + (pending === 1 ? " update pending" : " updates pending") : voiceMessage);
+        if (cloud && !failedClip && !pending && !voice?.error) {
+            if (uploads?.blocked) $("voiceStatus").textContent = "An update is too long. Open its text to split it.";
+            else if (uploads?.pending) $("voiceStatus").textContent = uploads.pending+" waiting to upload. "+(uploads.message || "");
+            else if (uploads?.message) $("voiceStatus").textContent = uploads.message;
+        }
+        $("recoverUpload").hidden = !uploads?.blocked;
         $("voiceRecovery").hidden = !failedClip;
     }
     async function drainVoice() {
@@ -387,7 +416,7 @@ async function start() {
         showVoice();
         try {
             voice = voice.recording ? await call("family.voiceStop") :
-                await call("family.voiceStart", {language:$("voiceLanguage").value});
+                await call("family.voiceStart", {language:$("voiceLanguage").value,cloud});
             void drainVoice();
         } catch(e) { voiceMessage=e.message; }
         finally { toggling=false; showVoice(); }
@@ -404,7 +433,7 @@ async function start() {
     window.addEventListener("online", ()=>{
         if ($("access").hidden && failedClip && !$("voiceRetry").disabled) $("voiceRetry").click();
     });
-    window.addEventListener("fridge-voice", ()=>{if ($("access").hidden) run(loadVoice);});
+    window.addEventListener("fridge-voice", ()=>{if ($("access").hidden) { run(loadVoice); run(updateUploads); }});
     function lock(message) {
         $("voiceDock").hidden=true;
         $("access").hidden=false;
@@ -431,6 +460,11 @@ async function start() {
             try {
                 await loadVoice();
                 $("voiceDock").hidden=false;
+                void call("family.queueReady").then(async ready=>{
+                    cloud = ready === true;
+                    await updateUploads();
+                }).catch(()=>{});
+
             } catch (error) {
                 if (!/unsupported|unknown/i.test(error.message)) throw error;
                 $("dictate").hidden=false;
@@ -451,7 +485,8 @@ async function start() {
         void run(sync);
     }
     window.addEventListener("fridge-denied",()=>lock("This Google account is not a household member."));
-    window.addEventListener("fridge-updated",refresh);
+    window.addEventListener("fridge-updated",()=>{refresh(); void run(updateUploads);});
+    document.addEventListener("visibilitychange",()=>{if(!document.hidden) void run(updateUploads);});
     document.addEventListener("visibilitychange",refresh);
     await run(()=>openHousehold(false));
     setInterval(refresh,60000);

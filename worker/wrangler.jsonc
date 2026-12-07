@@ -1,0 +1,10 @@
+{
+  "name": "fridge-worker",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-01",
+  "queues": {
+    "producers": [{ "binding": "UPDATES", "queue": "fridge-updates" }],
+    "consumers": [{ "queue": "fridge-updates", "max_batch_size": 1, "max_concurrency": 1, "max_retries": 6, "retry_delay": 15 }]
+  },
+  "triggers": { "crons": ["*/15 * * * *"] }
+}

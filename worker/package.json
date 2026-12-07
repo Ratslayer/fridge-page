@@ -1,0 +1,8 @@
+{
+  "name": "fridge-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test.mjs", "predeploy": "wrangler queues info fridge-updates || wrangler queues create fridge-updates", "deploy": "wrangler deploy" },
+  "dependencies": { "jose": "6.3.0" },
+  "devDependencies": { "wrangler": "4.171.1" }
+}
