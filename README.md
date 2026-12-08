@@ -6,7 +6,7 @@ On AI Pages 0.3.9 or later, tap the floating microphone to record and tap Stop a
 
 ## Background processing
 
-AI Pages 0.3.10 activates cloud submission when the Fridge worker reports ready. The phone transcribes voice locally and submits plain-text updates with the signed-in household user's Firebase token. Android retains each submission until the server confirms its ID. Photos and questions use the existing on-device submission flow. Completed changes appear in the shared change log.
+AI Pages 0.3.12 also submits through Firestore when the phone loses the worker response. Both routes use the same update ID and pending document. The phone transcribes voice locally and submits plain-text updates with the signed-in household user's Firebase token. Android retains each submission until the server confirms its ID. Photos and questions use the existing on-device submission flow. Completed changes appear in the shared change log.
 
 ### Connect the existing worker
 
@@ -15,7 +15,7 @@ AI Pages 0.3.10 activates cloud submission when the Fridge worker reports ready.
 3. In **Settings → Builds → Connect**, choose `Ratslayer/fridge-page`, production branch `main`, root directory `worker`, and deploy command `npm run deploy`. Leave the build command empty. Run the production build. The deploy script creates `fridge-updates` if needed and installs the producer, consumer and recovery schedule.
 4. Open [the worker health endpoint](https://fridge-worker.arseni-natapov.workers.dev/health). A `ready` value of `true` confirms the bindings are present and the service account can read the household's pending collection. If the reason is `firestore_permission_denied`, check the role in the household project. To verify the model call and Firestore write end to end, submit an update from a signed-in household phone, close the page after recording, and check the other phone's change log.
 
-The pending document is written before the queue wake-up. Each delivery takes the oldest pending update. A 15-minute recovery check wakes a stranded backlog after a delivery failure. Applying a change and removing it from the backlog share a Firestore transaction. A repeated submission ID can create only one journal event. The existing household Firestore rules continue to govern mobile users.
+The pending document is written before the queue wake-up. Each delivery takes the oldest pending update. A recovery check runs every minute. When it finds pending submissions, the queue processes them in order until the backlog is empty. Applying a change and removing it from the backlog share a Firestore transaction. A repeated submission ID can create only one journal event. The existing household Firestore rules continue to govern mobile users.
 
 ### Local verification
 
