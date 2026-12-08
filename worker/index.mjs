@@ -132,9 +132,12 @@ export default {
     }
   },
   async queue(batch,env) {
-    await processNext(new Store(env.FRIDGE_FIRESTORE_ACCOUNT),(...args)=>interpret(env,...args));
+    const store = new Store(env.FRIDGE_FIRESTORE_ACCOUNT);
+    await processNext(store,(...args)=>interpret(env,...args));
+    if (batch.messages?.some(message=>message.body?.recover) && await store.oldest())
+      await env.UPDATES.send({recover:true});
   },
   async scheduled(_,env) {
-    if (configured(env) && await new Store(env.FRIDGE_FIRESTORE_ACCOUNT).oldest()) await env.UPDATES.send({wake:true});
+    if (configured(env) && await new Store(env.FRIDGE_FIRESTORE_ACCOUNT).oldest()) await env.UPDATES.send({recover:true});
   }
 };
