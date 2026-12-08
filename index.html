@@ -2,7 +2,7 @@
 <header><div><small>Family kitchen</small><h1>Today</h1></div><div class="actions"><button id="openCalendar">Calendar</button><button id="share">Household</button></div></header>
 <section id="settings" hidden><h2>Shared household</h2><p id="connection" role="status">Connecting to Family Fridge…</p><label for="voiceLanguage">Recording language</label>
 <select id="voiceLanguage"><option value="auto">Auto-detect</option><option value="ru">Русский</option><option value="en">English</option></select></section>
-<section class="compose"><label for="draft">Kitchen update</label><textarea id="draft" rows="3" placeholder="What’s in the fridge? What needs doing?"></textarea><div class="actions"><button id="dictate" hidden>Dictate</button><button id="photo">Add photo</button><button id="ask">Ask</button><button class="primary" id="done">Save update</button></div></section>
+<section class="compose"><label for="draft">Kitchen update</label><textarea id="draft" rows="3" placeholder="What’s in the fridge? What needs doing?"></textarea><div id="savedRecording" hidden><p>A recording from the previous page is saved on this phone.</p><button id="copyClip">Copy saved recording to draft</button> <button id="discardClip">Discard saved recording</button></div><div class="actions"><button id="photo">Add photo</button><button id="ask">Ask</button><button class="primary" id="done">Save update</button></div></section>
 <p id="status" role="status"></p><details><summary>Change log</summary><div id="history"></div></details>
 <nav aria-label="Dashboard sections"></nav><section><h2 id="heading"></h2><div id="rows"></div></section></main>
 <main id="calendarPage" hidden>
@@ -20,9 +20,8 @@
 <div id="voiceDock" hidden>
   <div id="voiceFeedback"><span id="voiceStatus" role="status"></span>
     <button id="recoverUpload" hidden>Open saved text</button>
-    <div id="voiceRecovery" hidden><button id="voiceRetry">Retry</button><button id="voiceDiscard">Discard clip</button></div>
   </div>
-  <button id="voice" type="button" aria-pressed="false">
+  <button id="voice" type="button" disabled aria-pressed="false">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>
     <span id="voiceLabel">Record update</span>
   </button>

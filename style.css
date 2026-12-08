@@ -24,7 +24,6 @@
 #voice[aria-pressed=true]{background:#92332d}
 #voice[aria-pressed=true] svg{width:1rem;height:1rem;background:currentColor;border-radius:.2rem}
 #voiceFeedback{max-width:23rem;background:white;border-radius:.7rem;box-shadow:0 2px 9px #223a2522;font-size:.875rem}
-#voiceFeedback:has(#voiceStatus:empty):has(#voiceRecovery[hidden]){display:none}
+#voiceFeedback:has(#voiceStatus:empty):has(#recoverUpload[hidden]){display:none}
 #voiceStatus:not(:empty){display:block;padding:.45rem .7rem}
-#voiceRecovery{display:flex;gap:.4rem;padding:0 .45rem .35rem}
 #settings select{font:inherit;margin-left:.5rem;min-height:44px}
