@@ -10,7 +10,7 @@ AI Pages 0.3.10 activates cloud submission when the Fridge worker reports ready.
 
 ### Connect the existing worker
 
-1. Use a dedicated Google service account for Fridge. It can belong to a separate project such as `fridge-517018`. In **IAM → Grant access** on the existing household project `ai-pages-family-fridge`, add the service account's `client_email` as a principal with **Cloud Datastore User** (`roles/datastore.user`). If you need a key, open **Keys → Add key → Create new key → JSON** on that service account in its home project.
+1. Use a dedicated Google service account for Fridge. In **IAM → Grant access** on the household project `fridge-517018`, add the service account's `client_email` as a principal with **Cloud Datastore User** (`roles/datastore.user`). If you need a key, open **Keys → Add key → Create new key → JSON** on that service account in its home project.
 2. In Cloudflare, open **Workers & Pages → fridge-worker → Settings → Variables and Secrets**. Add the entire downloaded JSON as a **Secret** named `FRIDGE_FIRESTORE_ACCOUNT`. Add the project OpenAI key as a **Secret** named `FRIDGE_OPENAI_API_KEY` if it is not already set. Keep both values out of the repository and chat.
 3. In **Settings → Builds → Connect**, choose `Ratslayer/fridge-page`, production branch `main`, root directory `worker`, and deploy command `npm run deploy`. Leave the build command empty. Run the production build. The deploy script creates `fridge-updates` if needed and installs the producer, consumer and recovery schedule.
 4. Open [the worker health endpoint](https://fridge-worker.arseni-natapov.workers.dev/health). A `ready` value of `true` confirms the bindings are present and the service account can read the household's pending collection. If the reason is `firestore_permission_denied`, check the role in the household project. To verify the model call and Firestore write end to end, submit an update from a signed-in household phone, close the page after recording, and check the other phone's change log.
@@ -19,4 +19,4 @@ The pending document is written before the queue wake-up. Each delivery takes th
 
 ### Local verification
 
-In `worker`, run `npm ci` and `npm test`. To include the authenticated submission and Firestore transaction tests, set `FIRESTORE_EMULATOR_HOST` to a loopback Firestore emulator and run `npm test` again. The test clears the emulator's `ai-pages-family-fridge` database, signs a fixture token, and substitutes a model response. Run `npx wrangler deploy --dry-run` to verify the Worker bundle and queue binding.
+In `worker`, run `npm ci` and `npm test`. To include the authenticated submission and Firestore transaction tests, set `FIRESTORE_EMULATOR_HOST` to a loopback Firestore emulator and run `npm test` again. The test clears the emulator's `fridge-517018` database, signs a fixture token, and substitutes a model response. Run `npx wrangler deploy --dry-run` to verify the Worker bundle and queue binding.

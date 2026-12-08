@@ -21,7 +21,7 @@ test("health checks access to the household database using the worker identity",
   let reads = 0;
   t.mock.method(globalThis,"fetch",async (url,options)=>{
     if (url === "https://oauth2.googleapis.com/token") return Response.json({access_token:"test-access",expires_in:3600});
-    assert.equal(new URL(url).pathname,"/v1/projects/ai-pages-family-fridge/databases/(default)/documents/households/family/voicePending");
+    assert.equal(new URL(url).pathname,"/v1/projects/fridge-517018/databases/(default)/documents/households/family/voicePending");
     assert.equal(options.method,"GET");
     reads++;
     return denied ? Response.json({error:{status:"PERMISSION_DENIED"}},{status:403}) : Response.json({});
@@ -48,7 +48,7 @@ const host = process.env.FIRESTORE_EMULATOR_HOST;
 test("household admission, crash recovery, ordering, atomic commits and retries",{skip:!host},async(t)=>{
   if (!/^127\.0\.0\.1:[0-9]+$/.test(host)) throw Error("Use a local emulator");
   const realFetch=globalThis.fetch;
-  const project="ai-pages-family-fridge";
+  const project="fridge-517018";
   const proxy = "http://"+host;
   const flush = await realFetch(proxy+"/emulator/v1/projects/"+project+"/databases/(default)/documents",{method:"DELETE"});
   assert.ok(flush.ok);
@@ -79,8 +79,11 @@ test("household admission, crash recovery, ordering, atomic commits and retries"
   const store=new Store(env.FRIDGE_FIRESTORE_ACCOUNT);
   assert.equal((await worker.fetch(new Request("https://worker/health"),env)).status,200);
   const email="family@example.test";
-  const token=await new SignJWT({email,email_verified:true,firebase:{sign_in_provider:"google.com"}}).setProtectedHeader({alg:"RS256",kid:"fixture"})
-    .setSubject("test-user").setIssuedAt().setExpirationTime("1h").setAudience(project).setIssuer("https://securetoken.google.com/"+project).sign(privateKey);
+  const signFor=audience=>new SignJWT({email,email_verified:true,firebase:{sign_in_provider:"google.com"}}).setProtectedHeader({alg:"RS256",kid:"fixture"})
+    .setSubject("test-user").setIssuedAt().setExpirationTime("1h").setAudience(audience).setIssuer("https://securetoken.google.com/"+audience).sign(privateKey);
+  const token=await signFor(project);
+  const oldToken=await signFor("ai-pages-family-fridge");
+  assert.equal((await worker.fetch(new Request("https://worker/updates",{method:"POST",headers:{Authorization:"Bearer "+oldToken}}),env)).status,401);
   const job = text=>({id:crypto.randomUUID(),day:"2026-12-07",text});
   const post=job=>worker.fetch(new Request("https://worker/updates",{method:"POST",headers:{Authorization:"Bearer "+token},body:JSON.stringify(job)}),env);
   const first=job("add"), second=job("correct");
