@@ -94,7 +94,7 @@ test("household admission, crash recovery, ordering, atomic commits and retries"
   assert.equal((await post({...first,text:"different"})).status,409);
   assert.equal((await post(second)).status,202);
   failed=true;
-  await assert.rejects(worker.queue({},env),/503/);
+  await assert.rejects(processNext(store,(...args)=>interpret(env,...args)),/503/);
   assert.ok(await store.get("voicePending",first.id));
   failed=false;
   const competing=job("manual");
@@ -118,13 +118,35 @@ test("household admission, crash recovery, ordering, atomic commits and retries"
   await store.commit([fallbackWrite]);
   const count=queued.length;
   await worker.scheduled(null,env);
-  assert.equal(queued.length,count+1);
-  assert.deepEqual(queued[count],{recover:true});
-  await worker.queue({messages:[{body:queued[count]}]},env);
-  assert.deepEqual(queued[count+1],{recover:true});
-  await worker.queue({messages:[{body:queued[count+1]}]},env);
+  assert.equal(queued.length,count);
+  await worker.scheduled(null,env);
   assert.ok(await store.get("events",stranded.id));
   assert.ok(await store.get("events",direct.id));
   assert.equal((await (await post(direct)).json()).status,"completed");
   assert.equal(await store.oldest(),undefined);
+});
+
+import {runPending} from "./index.mjs";
+test("restarts and duplicate wakes respect backoff and retain a failed submission",async()=>{
+  let calls=0;
+  const job={name:"pending/id",updateTime:"v0",fields:{received:str("original"),text:str("keep"),day:str("today")}};
+  const store={oldest:async()=>job.fields.received && structuredClone(job),history:async()=>[],
+    commit:async([w])=>{
+      assert.equal(w.currentDocument.updateTime,job.updateTime);
+      for(const key of w.updateMask.fieldPaths) job.fields[key]=w.update.fields[key];
+      job.updateTime+="x";
+      return {writeResults:[{updateTime:job.updateTime}]};
+    }};
+  const fail=async()=>{calls++;throw Error("offline")};
+  let now=0;
+  for(let i=0;i<5;i++){
+    await assert.rejects(runPending(store,fail,now),/offline/);
+    await runPending(store,fail,now+60000);
+    now+=120000*2**i;
+  }
+  await runPending(store,fail,now);
+  await runPending(store,fail,now+3600000);
+  assert.equal(calls,5);
+  assert.equal(job.fields.heldSince.stringValue,"original");
+  assert.equal(job.fields.text.stringValue,"keep");
 });
