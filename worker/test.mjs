@@ -65,6 +65,7 @@ test("household admission, crash recovery, ordering, atomic commits and retries"
     if(url==="https://api.openai.com/v1/responses"){
       modelCalls++;
       if(failed) return new Response(null,{status:503});
+      assert.match(JSON.parse(opts.body).input,/JSON/);
       const {update,inventory}=JSON.parse(JSON.parse(opts.body).input);
       if(update==="correct") assert.equal(inventory[0].name,"Молоко");
       const changes=[{section:"fridge",name:"Молоко",detail:"1 л",action:update==="correct"?"remove":"set"}];
