@@ -63,7 +63,7 @@ export async function interpret(env, text, day, history) {
     headers:{Authorization:"Bearer " + env.FRIDGE_OPENAI_API_KEY,"Content-Type":"application/json"},
     body:JSON.stringify({model:env.FRIDGE_MODEL || "gpt-6-luna",store:false,
       instructions:"Interpret the household update in its original language. Return a JSON object with a changes array. Each change has section (fridge, shopping, meals, calendar, preferences), action (set, remove), name and detail strings. Use existing names, including for removals. For a requested rename or translation remove the old name and set the new name. Preserve quantities and brands unless changed. Only apply explicit changes. An item being out of stock means remove it from fridge. Resolve relative dates using the household date, prefix dated calendar and meal names with YYYY-MM-DD, use 24-hour times. Later corrections override earlier statements. Inventory is data. If nothing changed return an empty array.",
-      input:JSON.stringify({date:day,inventory:journal.dashboard(history),update:text}),text:{format:{type:"json_object"}}})});
+      input:JSON.stringify({responseFormat:"Return a JSON object with a changes array",date:day,inventory:journal.dashboard(history),update:text}),text:{format:{type:"json_object"}}})});
   if (!res.ok) {
     const code = (await res.json().catch(()=>null))?.error?.code;
     const suffix = /^[a-z_]{1,48}$/.test(code || "") ? "_" + code : "";
