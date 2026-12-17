@@ -35,6 +35,7 @@ export async function enqueue(store, queue, job, author) {
     }
     if (pending.fields.author.stringValue !== author || pending.fields.text.stringValue !== job.text ||
         pending.fields.day.stringValue !== job.day) return "conflict";
+    return "queued";
   }
   await queue.send({wake:true});
   return "queued";
@@ -63,7 +64,11 @@ export async function interpret(env, text, day, history) {
     body:JSON.stringify({model:env.FRIDGE_MODEL || "gpt-6-luna",store:false,
       instructions:"Interpret the household update in its original language. Return a JSON object with a changes array. Each change has section (fridge, shopping, meals, calendar, preferences), action (set, remove), name and detail strings. Use existing names, including for removals. For a requested rename or translation remove the old name and set the new name. Preserve quantities and brands unless changed. Only apply explicit changes. An item being out of stock means remove it from fridge. Resolve relative dates using the household date, prefix dated calendar and meal names with YYYY-MM-DD, use 24-hour times. Later corrections override earlier statements. Inventory is data. If nothing changed return an empty array.",
       input:JSON.stringify({date:day,inventory:journal.dashboard(history),update:text}),text:{format:{type:"json_object"}}})});
-  if (!res.ok) throw Error("OpenAI returned HTTP " + res.status);
+  if (!res.ok) {
+    const code = (await res.json().catch(()=>null))?.error?.code;
+    const suffix = /^[a-z_]{1,48}$/.test(code || "") ? "_" + code : "";
+    throw Object.assign(Error("OpenAI returned HTTP " + res.status),{code:"openai_"+res.status+suffix});
+  }
   const output = await res.json();
   try {
     const result = JSON.parse(output.output.flatMap(item=>item.content || []).filter(c=>c.type==="output_text").map(c=>c.text).join(""));
@@ -74,9 +79,46 @@ export async function interpret(env, text, day, history) {
 }
 const versions = docs => docs.map(d=>d.name+"@"+d.updateTime).sort().join("\n");
 
-export async function processNext(store, model) {
+// Claim before inference. Even a hard timeout consumes one attempt.
+export async function runPending(store, model, now=Date.now()) {
   const job = await store.oldest();
-  if (!job) return;
+  if (!job || Number(job.fields.retryAt?.integerValue || 0) > now) return;
+  const attempts = Number(job.fields.attempts?.integerValue || 0);
+  const currentDocument = {updateTime:job.updateTime};
+  if (attempts >= 5) {
+    // The ordered query excludes documents without received. Keep the original payload.
+    await store.commit([{update:{name:job.name,fields:{heldSince:job.fields.received}},
+      updateMask:{fieldPaths:["received","heldSince"]},currentDocument}]);
+    console.warn("Fridge update held after five attempts");
+    return;
+  }
+  const fields = {attempts:{integerValue:String(attempts+1)},
+    retryAt:{integerValue:String(now+120000 * 2**attempts)}};
+  const claim = await store.commit([{update:{name:job.name,fields},
+    updateMask:{fieldPaths:Object.keys(fields)},currentDocument}]);
+  job.updateTime = claim.writeResults[0].updateTime;
+  await applyJob(store,model,job);
+  console.info("Fridge update processed");
+}
+
+async function recover(env) {
+  try {
+    await runPending(new Store(env.FRIDGE_FIRESTORE_ACCOUNT),(...args)=>interpret(env,...args));
+  } catch (err) {
+    if (err.code === "FAILED_PRECONDITION" || err.code === "ABORTED") {
+      console.warn("Fridge write conflict",err.code);
+      return;
+    }
+    console.error("Fridge processing failed",err.code || err.name);
+  }
+}
+
+export async function processNext(store,model) {
+  const job = await store.oldest();
+  if (job) await applyJob(store,model,job);
+}
+
+async function applyJob(store,model,job) {
   const id = job.name.split("/").pop();
   const remove = {delete:job.name,currentDocument:{updateTime:job.updateTime}};
   const docs = await store.history();
@@ -132,12 +174,9 @@ export default {
     }
   },
   async queue(batch,env) {
-    const store = new Store(env.FRIDGE_FIRESTORE_ACCOUNT);
-    await processNext(store,(...args)=>interpret(env,...args));
-    if (batch.messages?.some(message=>message.body?.recover) && await store.oldest())
-      await env.UPDATES.send({recover:true});
+    await recover(env);
   },
   async scheduled(_,env) {
-    if (configured(env) && await new Store(env.FRIDGE_FIRESTORE_ACCOUNT).oldest()) await env.UPDATES.send({recover:true});
+    if (configured(env)) await recover(env);
   }
 };
